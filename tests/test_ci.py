@@ -80,6 +80,40 @@ def test_unreadable_file_exits_2(tmp_path, monkeypatch):
     assert ci.run(_env(tmp_path, paths=str(skill), fail_on="none")) == 2
 
 
+def test_unreadable_directory_exits_2_and_is_listed(tmp_path, monkeypatch, capsys):
+    (tmp_path / "SKILL.md").write_text("hello", encoding="utf-8")
+    private = tmp_path / "private"
+    private.mkdir()
+    (private / "SKILL.md").write_text("not reached", encoding="utf-8")
+
+    real_walk = ci.os.walk
+
+    def walk_with_error(top, topdown=True, onerror=None):
+        for root, directories, filenames in real_walk(top, topdown=topdown):
+            if Path(root) == private:
+                if onerror is not None:
+                    onerror(PermissionError(13, "Permission denied", str(private)))
+                continue
+            yield root, directories, filenames
+
+    monkeypatch.setattr(ci.os, "walk", walk_with_error)
+
+    assert ci.run(_env(tmp_path, paths=".", fail_on="none")) == 2
+    out = capsys.readouterr().out
+    outputs = _outputs(tmp_path)
+    assert outputs["exit-code"] == "2"
+    assert "::error file=private::SkillShield could not read this file:" in out
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
+    assert "| Unreadable files | 1 |" in summary
+    assert "| Unscanned files | 1 |" in summary
+    assert "- `private`" in summary
+
+    sarif = tmp_path / "out.sarif"
+    assert ci.run(_env(tmp_path, paths=".", fail_on="none", sarif_file=str(sarif))) == 2
+    props = json.loads(sarif.read_text(encoding="utf-8"))["runs"][0]["properties"]
+    assert "private" in props["unscanned"]
+
+
 @pytest.mark.parametrize("setting", [{"fail_on": "severe"}, {"min_severity": "loud"}])
 def test_invalid_setting_exits_2(tmp_path, capsys, setting):
     assert ci.run(_env(tmp_path, paths=str(FIXTURES / "clean"), **setting)) == 2
