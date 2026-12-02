@@ -134,7 +134,9 @@ def _scan_paths(
                     walk_errors.append((p, key, error))
 
             all_files: list[Path] = []
-            for root, _directories, filenames in os.walk(key, topdown=True, onerror=record_walk_error):
+            for root, _directories, filenames in os.walk(
+                key, topdown=True, onerror=record_walk_error
+            ):
                 all_files.extend(
                     path for path in (Path(root, name) for name in filenames) if path.is_file()
                 )
