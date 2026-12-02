@@ -43,7 +43,7 @@ With the default `fail-on: high`, the step fails when any file is HIGH or CRITIC
 | `accepted` | The number of findings accepted in the ignore file. |
 | `sarif-file` | The path of the SARIF report. |
 
-The step exits with an error, whatever `fail-on` is set to, when a path does not exist or a file cannot be read. The action runs on Linux, macOS and Windows runners, and needs Python 3.10 or later, which GitHub-hosted runners already have.
+The step exits with an error, whatever `fail-on` is set to, when a path does not exist, a file cannot be read, or a directory cannot be traversed. An unreadable directory is listed as unscanned and causes exit code 2 rather than allowing an incomplete scan to pass. The action runs on Linux, macOS and Windows runners, and needs Python 3.10 or later, which GitHub-hosted runners already have.
 
 ## Show findings in GitHub code scanning
 
