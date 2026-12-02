@@ -113,6 +113,8 @@ def _scan_paths(
     missing: list[str] = []
     skipped: list[tuple[Path, str]] = []
     scanned: set[tuple[Path, bool]] = set()
+    walk_errors: list[tuple[Path, Path, OSError]] = []
+    seen_walk_errors: set[tuple[Path, str]] = set()
     for raw in paths:
         p = Path(raw)
         if not p.is_absolute():
@@ -122,7 +124,21 @@ def _scan_paths(
         key = _normalised(p)
         directory = key.is_dir()
         if directory:
-            all_files = sorted(f for f in key.rglob("*") if f.is_file())
+            def record_walk_error(error: OSError) -> None:
+                # Path.rglob silently drops traversal errors. Keep the directory
+                # visible so CI cannot report a clean scan of an incomplete tree.
+                failed_path = Path(error.filename) if error.filename else key
+                identity = (_normalised(failed_path), str(error))
+                if identity not in seen_walk_errors:
+                    seen_walk_errors.add(identity)
+                    walk_errors.append((p, key, error))
+
+            all_files: list[Path] = []
+            for root, _directories, filenames in os.walk(key, topdown=True, onerror=record_walk_error):
+                all_files.extend(
+                    path for path in (Path(root, name) for name in filenames) if path.is_file()
+                )
+            all_files.sort()
             keys = {f: _scan_identity(f) for f in all_files}
             displays = {f: _display_path(p / f.relative_to(key), workspace) for f in all_files}
             files = [f for f in all_files if keys[f] not in scanned and _is_scanned(f, key)]
@@ -146,6 +162,29 @@ def _scan_paths(
             display = p / f.relative_to(key) if directory else f
             result.skill_name = _display_path(display, workspace)
             results.append(result)
+    # Directory traversal failures are errors, not ordinary skipped files: they
+    # make the scan incomplete and must force exit code 2. Keep them in the
+    # unscanned list as well, so the Action summary names the affected directory.
+    for submitted_root, root, error in walk_errors:
+        failed_path = Path(error.filename) if error.filename else root
+        try:
+            relative = failed_path.relative_to(root)
+            submitted_path = submitted_root / relative
+        except ValueError:
+            submitted_path = failed_path
+        display = _display_path(submitted_path, workspace)
+        if not any(existing == display for _, existing in skipped):
+            skipped.append((failed_path, display))
+        results.append(
+            SkillScanResult(
+                skill_name=display,
+                findings=[],
+                risk_score=0.0,
+                risk_level="ERROR",
+                error=str(error),
+            )
+        )
+
     return (
         results,
         missing,
